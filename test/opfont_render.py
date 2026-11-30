@@ -77,7 +77,8 @@ def frame(font, scene, S):
         X0, Y0, X1, Y1 = x0 / 1024 * S, y0 / 1024 * S, x1 / 1024 * S, y1 / 1024 * S
         if X0 == X1 or Y0 == Y1:                              # straight: an exact rectangle, so bars side by side meet
             box = (X0 - hw, min(Y0, Y1), X0 + hw, max(Y0, Y1)) if X0 == X1 else (min(X0, X1), Y0 - hw, max(X0, X1), Y0 + hw)
-            l, t, rr, bb = (round(v) for v in box)
+            l, t, rr, bb = round(box[0] - 0.01), round(box[1] - 0.01), round(box[2] + 0.01), round(box[3] + 0.01)   # a hair wider:
+            # neighbouring 1 px columns (Q10 steps of 819 / 820) then always meet, at any scale (no slits between them)
             dr.rectangle((l, t, max(l + 1, rr) - 1, max(t + 1, bb) - 1), fill=(r, g, b, a))
         else:
             lw = max(1, round(2 * hw)); dr.line([(X0, Y0), (X1, Y1)], fill=(r, g, b, a), width=lw)
