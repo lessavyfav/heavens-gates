@@ -7,7 +7,8 @@
 #include "../heavenslfo/hl_lfo.c"             /* one translation unit: the statics are tested directly */
 
 const op1_screen_t SCREEN_heavensgates = { 0, 0 };   /* the page: preview.c */
-int16_t host_stage[8], host_env[128], host_bus[64], host_range[3] = { 0, 32767, 0 };
+int16_t host_stage[8], host_env[128], host_bus[64], host_range[3] = { 0, 32767, 32767 };   /* {min, max, scale}: scale = */
+int16_t host_eng_range[4] = { 0, 32767, 32767, 0 }, host_env_range[3] = { 0, 32767, 32767 };     /* range, R246's calls 1:1 */
 int32_t host_pitch[128];
 static int objs[6];
 void *host_lfo_obj[6] = { &objs[0], &objs[1], &objs[2], &objs[3], &objs[4], &objs[5] };
@@ -20,11 +21,13 @@ int pat(const char *name);
 static int last_knob = -1, calls_knob, calls_env, calls_fx, calls_drum;
 static int16_t last_mod;
 static void add_sat(int16_t *p, int16_t m) { int32_t v = *p + m; *p = (int16_t)(v < -32768 ? -32768 : (v > 32767 ? 32767 : v)); }
-/* as R246's: the knob / stage word plus the modulation (the ranges' scaling left out) */
-void host_knob_range_synth(int k, int16_t *m, int e, void *s) { (void)e; add_sat((int16_t *)s + k, *m); last_knob = k; last_mod = *m; calls_knob++; }
-void host_knob_range_drum(int k, int16_t *m, int e, void *s) { (void)e; add_sat((int16_t *)s + k, *m); last_knob = k; last_mod = *m; calls_drum++; }
-void host_fx_knob_mod(int16_t *m, const int16_t *r, int16_t *p) { (void)r; add_sat(p, *m); last_mod = *m; calls_fx++; }
-void host_env_mod(int k, int16_t *m, void *s) { add_sat((int16_t *)s + k, *m); last_knob = k; last_mod = *m; calls_env++; }
+/* as R246's (0.39): the knob / stage word plus the modulation x the range row's scale (R246: / 32768, a Q15 multiply;
+ * here / 32767, so a scale equal to the range is exactly 1:1 and the older tests read the modulation as it was) */
+static void add_sc(int16_t *p, int16_t m, int16_t sc) { add_sat(p, (int16_t)((int32_t)m * sc / 32767)); }
+void host_knob_range_synth(int k, int16_t *m, int e, void *s) { (void)e; add_sc((int16_t *)s + k, *m, host_eng_range[2]); last_knob = k; last_mod = *m; calls_knob++; }
+void host_knob_range_drum(int k, int16_t *m, int e, void *s) { (void)e; add_sc((int16_t *)s + k, *m, host_eng_range[2]); last_knob = k; last_mod = *m; calls_drum++; }
+void host_fx_knob_mod(int16_t *m, const int16_t *r, int16_t *p) { add_sc(p, *m, r[2]); last_mod = *m; calls_fx++; }
+void host_env_mod(int k, int16_t *m, void *s) { add_sc((int16_t *)s + k, *m, host_env_range[2]); last_knob = k; last_mod = *m; calls_env++; }
 int16_t host_slot_words[2][8][8];                             /* the other sound keys (STEP's store, 0.27) */
 int host_saves, host_screen = 0x1234;                             /* words a hold saved; the screen id (0.35) */
 static struct { char k[24], v[170]; } kv[300];                /* op1rsettings */
@@ -509,6 +512,37 @@ static void test_pitch_knobs(void)
     hl_put(w, HL_F_POL, HL_POS); hl_put(w, HL_F_WIDTH, 100);
     hl_tick(&bt); hl_apply_synth(host_lfo_obj[0], w, 0);
     CHECK(last_mod == 32767, "no smoothing: + 100 %% open is the whole range at once (%d)", last_mod);
+}
+
+/* 0.39: 100 % depth is a knob's whole range whatever R246's scale for it (Tim at 0.38: a + square at 100 % on WOOF's
+ * MIX, a custom FX's knob, went 0 .. 37 %): with every scale at 37 % of the range, an always-open + gate takes each
+ * target from 0 to the top; with the scale as the range, it's one call as before */
+static void test_full_range(void)
+{
+    int16_t *w = host_lfo_words[0], *d = host_lfo_words[1];
+    static const struct { int t, drum; const char *name; } T[] = {
+        { HL_T_FX0 + 3, 0, "FX red" }, { HL_T_ENG0 + 1, 0, "INST green" }, { HL_T_ENV0 + 2, 0, "ENV S" },
+        { HL_T_ENG0 + 3, 1, "DRUM red" }, { HL_T_FX0 + 1, 1, "drum FX green" } };
+    for (unsigned i = 0; i < sizeof T / sizeof *T; i++) {
+        for (int sc = 0; sc < 2; sc++) {
+            host_range[2] = host_eng_range[2] = host_env_range[2] = sc ? 12000 : 32767;
+            reset_all();
+            int16_t *lw = T[i].drum ? d : w;
+            hl_set_target(lw, T[i].t);
+            hl_put(lw, HL_F_POL, HL_POS); hl_put(lw, HL_F_WIDTH, 100); hl_put(lw, HL_F_DEPTH, 100);
+            hl_tick(&bt);
+            calls_fx = calls_knob = calls_env = calls_drum = 0;
+            memset(host_stage, 0, sizeof host_stage);
+            const int k = T[i].t >= HL_T_FX0 ? T[i].t - HL_T_FX0 : T[i].t >= HL_T_ENV0 ? T[i].t - HL_T_ENV0 : T[i].t - HL_T_ENG0;
+            if (!T[i].drum) { if (T[i].t >= HL_T_FX0) hl_apply_fx(0, w, 2); else hl_apply_synth(host_lfo_obj[0], w, T[i].t >= HL_T_ENV0 ? 1 : 0); }
+            else { if (T[i].t >= HL_T_FX0) hl_apply_fx(0, d, 5); else hl_apply_drum(0, d, 3); }
+            const int v = host_stage[k], calls = calls_fx + calls_knob + calls_env + calls_drum;
+            CHECK(v >= 32700, "%s at 100 %% depth reaches %d of 32767 (R246's scale %s)", T[i].name, v, sc ? "37 %" : "1:1");
+            CHECK(sc || calls == 1, "%s: R246's scale as its range is one call (%d)", T[i].name, calls);
+            printf("  %s, R246's scale %s: 100 %% depth reaches %d of 32767 in %d call%s\n", T[i].name, sc ? "37 %" : "1:1", v, calls, calls == 1 ? "" : "s");
+        }
+    }
+    host_range[2] = host_eng_range[2] = host_env_range[2] = 32767;
 }
 
 static void test_drums(void)
@@ -1085,7 +1119,7 @@ static void test_step(void)
 
 int main(void)
 {
-    test_words(); test_mod(); test_turns(); test_latch(); test_sync_volume(); test_key_shot(); test_pitch_knobs(); test_drums(); test_free(); test_dest2(); test_slow(); test_view(); test_step();
+    test_words(); test_mod(); test_turns(); test_latch(); test_sync_volume(); test_key_shot(); test_pitch_knobs(); test_drums(); test_full_range(); test_free(); test_dest2(); test_slow(); test_view(); test_step();
     printf("lfo_test: %d passed, %d failed\n", pass_n, fail_n);
     return fail_n != 0;
 }

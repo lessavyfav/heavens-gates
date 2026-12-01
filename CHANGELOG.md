@@ -3,6 +3,16 @@
 Heaven's Gates was an effect from 0.1 to 0.14 (its history is in the effect's source, heavensgates-0.14). From 0.15
 the plugin is the LFO, which started as HEAVENS LFO 0.1, and the file hvnsg8s.knl replaces the effect.
 
+## 0.39 (2026-12-01)
+
+- 100 % depth is a destination's whole range, on every target (Tim: a + square at 100 % on WOOF's MIX swung only
+  0 .. 37 %). The OP-1's own knob modulation, which Heaven's Gates hands its modulation to, moves a knob by that knob's
+  LFO scale (the third value of its range row) rather than by its range, so a knob whose scale isn't its range fell
+  short of the top (a custom effect's knobs: about 37 %) or got there early. The modulation now goes in rescaled to
+  each knob's range (in pieces where it needs more than one call), still through the OP-1's own calls, for the
+  instrument and drum knobs, the envelope, the drum envelope and the effect knobs, and on the pages that show the
+  modulated knobs. Where a knob's scale already was its range, nothing changes. Works on the OP-1 (Tim).
+
 ## 0.38 (2026-11-29)
 
 - Shift can latch (Tim; as Sketch+ 0.26, now every plugin's default): a quick tap of Shift on the page turns the
