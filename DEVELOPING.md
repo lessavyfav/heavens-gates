@@ -1,6 +1,6 @@
 # Developing Heaven's Gates
 
-The LFO type (HVNSG8S) for hundekraft on the original OP-1 (R246). The user manual is [MANUAL.md](MANUAL.md); its page and PDF are built in `manual/`.
+The LFO type (HVNSG8S) for hundekraft on the original OP-1 (R246). The user manual is [MANUAL.md](MANUAL.md); its page and PDF are built in `manual/`. The latest build is committed at the repository's root as `hvnsg8s.knl`, replaced with each release.
 
 Heaven's Gates was an effect up to 0.14. This LFO started as HEAVENS LFO 0.1 and from 0.15 takes the name and the file, `hvnsg8s.knl`, so installing it replaces the effect. The folder and source names here (`heavenslfo`, `hl_*`) are from that first version.
 

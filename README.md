@@ -17,6 +17,11 @@
 </p>
 
 <p align="center">
+  An LFO plugin by <a href="https://github.com/lessavyfav">lessavyfav</a>, an original design.<br>
+  For the original OP-1 with <a href="https://hundekraft.github.io/op1-workshop/">hundekraft</a> 3.3.1 or newer.
+</p>
+
+<p align="center">
   <a href="https://github.com/lessavyfav/heavens-gates/releases/latest/download/hvnsg8s.knl"><img alt="Download hvnsg8s.knl" src="https://img.shields.io/badge/download-hvnsg8s.knl-FF5B37?style=for-the-badge"></a>
   &nbsp;
   <a href="https://github.com/lessavyfav/heavens-gates/releases/latest"><img alt="The manual (PDF) is on the Releases page" src="https://img.shields.io/badge/manual-PDF-698EFF?style=for-the-badge"></a>
@@ -54,7 +59,7 @@
 
 ## Install
 
-1. Download [`hvnsg8s.knl`](https://github.com/lessavyfav/heavens-gates/releases/latest/download/hvnsg8s.knl).
+1. Download [`hvnsg8s.knl`](https://github.com/lessavyfav/heavens-gates/releases/latest/download/hvnsg8s.knl) (the latest build is also in this repo: [`hvnsg8s.knl`](hvnsg8s.knl)).
 2. In the [hundekraft workshop](https://hundekraft.github.io/op1-workshop/), add it under **Your plugins**, press **Review changes** and send it to the OP-1. Then press **T1** on the OP-1.
 3. On a synth or drum sound, press Shift + **T4** and pick **HVNSG8S**, then play. It starts on 01 CLASS, gating the volume.
 
@@ -98,4 +103,4 @@ Shift works held, or tap it to keep the Shift row on until you tap it again.
 
 ## License
 
-GPL-3.0-or-later with the OP-1 firmware permission (see [LICENSE](LICENSE) and [NOTICE](NOTICE)). Built on hundekraft's kennel SDK. Not affiliated with Teenage Engineering.
+GPL-3.0-or-later with the OP-1 firmware permission (see [LICENSE](LICENSE) and [NOTICE](NOTICE)). By lessavyfav. Built on hundekraft's kennel SDK. Not affiliated with Teenage Engineering or hundekraft.
