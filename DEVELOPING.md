@@ -103,7 +103,7 @@ cc -std=gnu99 -DOP1_HOST -I mock -I ../heavenslfo -I $SDK preview.c harness.c ..
 python3 opfont_render.py --font <op1_246/content/display/opfont.svg> --out screens
 ```
 
-The font is read from your own firmware's `opfont.svg` at render time and never copied here. The README's banner and GIFs in `media/` come from the same renders (`test/readme_gifs.py`, `test/readme_banner.py`).
+The font is read from your own firmware's `opfont.svg` at render time and never copied here. The README's banner and GIFs in `media/` come from the same renders (`test/readme_gifs.py`; the banner `test/readme_banner_montage.py <opfont.svg> ../media/banner.gif`, on `test/readme_banner.py`'s card).
 
 ## To check on the OP-1
 

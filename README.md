@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="media/banner.gif" alt="Heaven's Gates, a patterned trance gate as an LFO for the OP-1: its Settings Page with VOLUME and the red FX knob as the two targets, every roll on, both playheads running, the second at half the speed" width="100%">
+  <img src="media/banner.gif" alt="Heaven's Gates, a patterned trance gate as an LFO for the OP-1: its page cutting through four features, each with its encoder's dot lit: pick a rhythm (patterns and shapes), gate two things (VOLUME and an FX knob, the second dot at half the speed), edit the steps (a period gets its own shape and depth), roll the dice (a held encoder spins, then every period gets a random depth and shape)" width="100%">
 </p>
 
 <p align="center">
