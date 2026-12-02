@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="media/banner.gif" alt="Heaven's Gates, a patterned trance gate as an LFO for the OP-1: its page cutting through four features, each with its encoder's dot lit: pick a rhythm (patterns and shapes), gate two things (VOLUME and an FX knob, the second dot at half the speed), edit the steps (a period gets its own shape and depth), roll the dice (a held encoder spins, then every period gets a random depth and shape)" width="100%">
+  <img src="media/banner.gif" alt="Heaven's Gates, an LFO from outer space for the OP-1: its page cutting through four features, each with its encoder's dot lit: pick a rhythm (patterns and shapes), gate two things (VOLUME and an FX knob, the second dot at half the speed), edit the steps (a period gets its own shape and depth), roll the dice (a held encoder spins, then every period gets a random depth and shape)" width="100%">
 </p>
 
 <p align="center">
@@ -8,7 +8,7 @@
   <a href="LICENSE"><img alt="License: GPL-3.0" src="https://img.shields.io/badge/license-GPL--3.0-E8E8EE?style=flat-square"></a>
 </p>
 
-<h3 align="center">A patterned trance gate for the original OP-1, as an LFO</h3>
+<h3 align="center">An LFO from outer space</h3>
 
 <p align="center">
   Pick <b>HVNSG8S</b> in the LFO list and it gates a synth or drum sound to a rhythm:<br>

@@ -15,7 +15,7 @@ BLUE, GREEN, WHITE, ORANGE = (0x69, 0x8E, 0xFF), (0x00, 0xED, 0x95), (0xE8, 0xE8
 DOTS = [BLUE, GREEN, WHITE, ORANGE]
 
 # the card without its dots: the montage draws them per frame
-base, (sx, sy, sw, sh) = RB.card("Heaven's Gates", 'A patterned trance gate,|as an LFO for the OP-1.', dots=False)
+base, (sx, sy, sw, sh) = RB.card("Heaven's Gates", 'An LFO from outer space', dots=False)
 x0, dy = 88, RB.card.dots_y
 corner = base.split()[3].point(lambda a: 255 if a < 128 else 0)
 card = Image.alpha_composite(Image.new('RGBA', (W, H), (14, 14, 18, 255)), base).convert('RGB')
