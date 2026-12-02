@@ -3,6 +3,11 @@
 Heaven's Gates was an effect from 0.1 to 0.14 (its history is in the effect's source, heavensgates-0.14). From 0.15
 the plugin is the LFO, which started as HEAVENS LFO 0.1, and the file hvnsg8s.knl replaces the effect.
 
+## 0.40 (2026-12-02)
+
+- Faster, same LFO: at the default settings it does about a tenth of 0.39's slow divisions a block, and exactly what 0.39 did (checked over random settings and patterns).
+- For builders: the rates' divisions are shifts, the depth's divisions unsigned (GCC makes them multiplies), the gate is worked out once a block per destination instead of once per voice and page, VOLUME's ramp is 16 x 16. `test/speed_sum.c` compares two builds.
+
 ## 0.39 (2026-12-01)
 
 - 100 % depth is a destination's whole range, on every target (Tim: a + square at 100 % on WOOF's MIX swung only

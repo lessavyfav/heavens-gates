@@ -146,11 +146,21 @@ typedef struct {
     const hl_steps *ep;                                           /* shapes and widths, built for set ep at ever */
     uint8_t ernd, eok;
     uint16_t ever;
+    uint32_t gen;                                                 /* + 1 at every read of the words (for gm) */
+    struct {                                                      /* gate_at's last answer per destination, this block */
+        uint8_t ok, grate, pass;
+        uint16_t ver;
+        uint32_t calls, gen;
+        const hl_steps *st;
+        int32_t bp, dbp, gn, full, q;
+        int src;
+    } gm[2];
 } hl_cache;
 static hl_cache cache[2];
+static inline hl_cache *cache_of(int pos) { return (pos & 1) ? &cache[1] : &cache[0]; }   /* no 32-bit multiply */
 static const hl_cfg *cfg_of(int pos, const int16_t *w)
 {
-    hl_cache *k = &cache[pos & 1];
+    hl_cache *k = cache_of(pos);
     int same = k->ok;
     for (int i = 0; same && i < 8; i++) same = k->w[i] == w[i];
     if (!same) {
@@ -158,6 +168,7 @@ static const hl_cfg *cfg_of(int pos, const int16_t *w)
         hl_read(&k->c, k->w);
         k->ok = 1;
         k->eok = 0;
+        k->gen++;
         int sd = k->rok;
         for (int i = 0; sd && i < 4; i++) sd = k->rseed[i] == k->c.seed[i];
         if (!sd) { hl_rolls(&k->r, k->c.seed); for (int i = 0; i < 4; i++) k->rseed[i] = k->c.seed[i]; k->rok = 1; }
@@ -169,12 +180,12 @@ static const hl_cfg *cfg_of(int pos, const int16_t *w)
  * gate takes with them: the periods' own shapes and widths over the rolls and knobs */
 static const hl_steps *steps_of(int pos)
 {
-    const hl_cache *k = &cache[pos & 1];
+    const hl_cache *k = cache_of(pos);
     return hl_store_get(hl_place_of(k->c.g.pat));
 }
 static const hg_rolls *rolls_of(int pos, const hl_steps *st, uint8_t *rnd)
 {
-    hl_cache *k = &cache[pos & 1];
+    hl_cache *k = cache_of(pos);
     if (!st) { *rnd = k->c.g.rnd; return &k->r; }
     if (!k->eok || k->ep != st || k->ever != st->ver) {
         hl_steps_rolls(&k->er, &k->ernd, &k->c.g, &k->r, st);
@@ -250,29 +261,51 @@ static void advance(hl_run *r, uint32_t d24)                      /* Q24 a block
 /* the gate for a destination d: its rate (RATE 2 for destination 2, 0.20) turns its run's beats into steps; each
  * destination's cycles are cached apart (they may be in other passes, so other random rotations) */
 /* (CUSTOM, 0.27: also the start step of the segment it is in, and the gate at full depth: a segment's own depth) */
+/* SYNC and MONO give every consumer of a destination the same run, so the tick, the page, the other pages and each
+ * voice asked the same question up to 13 times a block: the last answer is kept, keyed on everything the gate reads
+ * (the run's place, the rate, the words' read, the steps and their version, the hold's advance), for this block */
 static int32_t gate_at(int pos, const hl_cfg *cf, int32_t bp, int *pass_out, int32_t *q_out, const hl_dest *d, int *src_out, int32_t *full_out)
 {
-    hl_cache *k = &cache[pos & 1];
+    hl_cache *const k = cache_of(pos);
     const hl_steps *st = steps_of(pos);
     const int len = hl_pat_len(&cf->g, st), sl = d->idx & 1;
+    const int32_t dbp = dbp_of[sl][pos & 1];
+    const uint16_t ver = st ? st->ver : 0;
+    __typeof__(k->gm[0]) *const m = sl ? &k->gm[1] : &k->gm[0];
+    hg_cycles *const cy = sl ? &k->cyc[1] : &k->cyc[0];
+    if (m->ok && cf == &k->c && m->calls == clk.calls && m->bp == bp && m->grate == d->grate && m->gen == k->gen
+        && m->st == st && m->ver == ver && m->dbp == dbp) {
+        if (src_out) *src_out = m->src;
+        if (full_out) *full_out = m->full;
+        if (pass_out) *pass_out = m->pass;
+        if (q_out) *q_out = m->q;
+        return m->gn;
+    }
     int pass; int32_t q;
     hg_where(bp, d->grate, len, &pass, &q);
     const int rot = hg_rotation(&cf->g, &k->r, pass);
     const uint32_t bits = hl_pat_bits(&cf->g, st);
     if (!k->cok2[sl] || bits != k->cbits[sl] || len != k->clen[sl] || rot != k->crot[sl] || cf->g.swing != k->cswing[sl]) {
-        hg_cycles_build(&k->cyc[sl], bits, len, rot, cf->g.swing);
+        hg_cycles_build(cy, bits, len, rot, cf->g.swing);
         k->cbits[sl] = bits; k->clen[sl] = (uint8_t)len; k->crot[sl] = (int8_t)rot; k->cswing[sl] = cf->g.swing; k->cok2[sl] = 1;
     }
     hg_set g = cf->g;
     g.rate = d->grate;
-    g.hold = hg_hold_steps(g.rate, dbp_of[sl][pos & 1]);          /* SAW / WAS: the top held 5 ms, as the effect */
+    g.hold = hg_hold_steps(g.rate, dbp);                          /* SAW / WAS: the top held 5 ms, as the effect */
     const hg_rolls *ro = rolls_of(pos, st, &g.rnd);
     int32_t gn;
-    const int32_t w = hg_gate(&g, ro, &k->cyc[sl], q, &gn);
-    if (src_out) *src_out = k->cyc[sl].src[hg_cycle_of(&k->cyc[sl], q)];
-    if (full_out) *full_out = g.mode == HG_HOLD ? 32767 : w;
+    const int32_t w = hg_gate(&g, ro, cy, q, &gn);
+    const int src = cy->src[hg_cycle_of(cy, q)];
+    const int32_t full = g.mode == HG_HOLD ? 32767 : w;
+    if (src_out) *src_out = src;
+    if (full_out) *full_out = full;
     if (pass_out) *pass_out = pass;
     if (q_out) *q_out = q;
+    if (cf == &k->c) {
+        m->calls = clk.calls; m->bp = bp; m->grate = d->grate; m->gen = k->gen; m->st = st; m->ver = ver; m->dbp = dbp;
+        m->gn = gn; m->full = full; m->q = q; m->pass = (uint8_t)pass; m->src = src;
+        m->ok = 1;
+    }
     return gn;
 }
 
@@ -398,9 +431,12 @@ static void gain(int16_t *b, int n, int sh, int32_t m, hl_run *u)
     const int32_t g0 = u->g;
     u->g = g1;
     if (g0 >= 32767 && g1 >= 32767) return;
+    const int32_t dg = g1 - g0;                                   /* the ramp added up, not multiplied (exact) */
+    int32_t acc = 0;                                              /* (g1 - g0) x i */
     for (int i = 0; i < n; i++) {
-        const int32_t g = g0 + (((g1 - g0) * i) >> sh);
+        const int16_t g = (int16_t)(g0 + (acc >> sh));           /* 0..32767: a 16 x 16 product, one cycle */
         b[i] = (int16_t)((b[i] * g) >> 15);
+        acc += dg;
     }
 }
 /* the knobs at their whole range (0.39). R246's knob modulation (FX knobs and drum envelopes 0x01A1DE68, engine knobs
