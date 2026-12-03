@@ -3,6 +3,22 @@
 Heaven's Gates was an effect from 0.1 to 0.14 (its history is in the effect's source, heavensgates-0.14). From 0.15
 the plugin is the LFO, which started as HEAVENS LFO 0.1, and the file hvnsg8s.knl replaces the effect.
 
+## 0.44 (2026-12-02)
+
+- The line under the window that follows the playing step is 55 % white (8C 8C 96) instead of white, still 2 px (Tim: nice to see, but the dot and its tail are the main feedback). The other step lines stay grey. Works on the OP-1 (Tim).
+
+## 0.43 (2026-12-02)
+
+- The dim text is 65 % of its bright colour (Tim's pick from 0.42's trial; 0.40's was about 40 %): blue 44 5C A6, green 00 9A 61, grey 72 72 7A, orange A6 3B 24, for every dim label and value, the header's STEPS / SETTINGS / <PUSH and a dim target circle. The window's dimmed periods on the Step Edit Page keep 0.40's blue (2A 37 60): at 65 % they'd outshine the selected period's own dark part. Works on the OP-1 (Tim: "this is good").
+
+## 0.42 (2026-12-02, test build)
+
+- A brightness trial (Tim: 0.41's dims still dark): on the Main Page the dim row's columns each get their own level, as a share of their bright colour: RATE 55 % (3A 4E 8C), WIDTH 65 % (00 9A 61), ROTATE 75 % (84 84 8D), SWING 85 % (D9 4D 2F). 0.40's dims are about 40 %, 0.41's 50 %. Everything else as 0.41.
+
+## 0.41 (2026-12-02, test build)
+
+- The dim text is a quarter brighter (Tim: too hard to read except in a very dark room), still dim enough to read as inactive: each dim colour's channels x 1.25 (blue 2A 37 60 to 35 45 78, green 0B 5A 3D to 0E 71 4C, grey 48 48 4F to 5A 5A 63, orange 6A 2A 1E to 85 35 26). Heaven's Gates is the trial; the other plugins follow once Tim likes it. Nothing else changed.
+
 ## 0.40 (2026-12-02)
 
 - Faster, same LFO: at the default settings it does about a tenth of 0.39's slow divisions a block, and exactly what 0.39 did (checked over random settings and patterns).

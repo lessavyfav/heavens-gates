@@ -6,5 +6,5 @@
   "sources": ["hl_lfo.c", "hl_screen.c", "hl_words.c", "hg_model.c", "hl_steps.c"],
   "claims": ["lfo:hvnsg8s"],
   "author": "the Heaven's Gates authors",
-  "version": "0.40"
+  "version": "0.44"
 }
