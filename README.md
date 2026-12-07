@@ -24,7 +24,7 @@
 <p align="center">
   <a href="https://github.com/lessavyfav/heavens-gates/releases/latest/download/hvnsg8s.knl"><img alt="Download hvnsg8s.knl" src="https://img.shields.io/badge/download-hvnsg8s.knl-FF5B37?style=for-the-badge"></a>
   &nbsp;
-  <a href="https://github.com/lessavyfav/heavens-gates/releases/latest"><img alt="The manual (PDF) is on the Releases page" src="https://img.shields.io/badge/manual-PDF-698EFF?style=for-the-badge"></a>
+  <a href="https://github.com/lessavyfav/heavens-gates/releases/latest/download/hvnsg8s-manual.pdf"><img alt="Download the manual (PDF)" src="https://img.shields.io/badge/manual-PDF-698EFF?style=for-the-badge"></a>
 </p>
 
 <br>
@@ -98,7 +98,7 @@ Shift works held, or tap it to keep the Shift row on until you tap it again.
 
 ## More
 
-- **The manual:** the PDF is on the [Releases page](https://github.com/lessavyfav/heavens-gates/releases/latest), and the same text is in [MANUAL.md](MANUAL.md), with every pattern explained.
+- **The manual:** download [the PDF](https://github.com/lessavyfav/heavens-gates/releases/latest/download/hvnsg8s-manual.pdf), and the same text is in [MANUAL.md](MANUAL.md), with every pattern explained.
 - **Building it, the tests and how it works:** [DEVELOPING.md](DEVELOPING.md).
 
 ## License
