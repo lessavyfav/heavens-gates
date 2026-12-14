@@ -3,6 +3,31 @@
 Heaven's Gates was an effect from 0.1 to 0.14 (its history is in the effect's source, heavensgates-0.14). From 0.15
 the plugin is the LFO, which started as HEAVENS LFO 0.1, and the file hvnsg8s.knl replaces the effect.
 
+## 0.50 (2026-12-13)
+
+- Lighter on the OP-1's processor, same sound: with SYNC, MONO, drums or an effect, every voice shares one modulation a block instead of working it out again (Tim's timing build: the worst block 75–83k cycles, from 83–127k in 0.49).
+- For builders: `mod_now` keeps its answer per destination and position for consumers of a shared run (`mod_sh`); `test/speed_sum.c` has a mode `n` with note-ons between applies. Checked identical to 0.48 over random settings.
+
+## 0.49 (2026-12-13, test build)
+
+- Less work on the LFO page: the other pages' snapshot is skipped there, where nothing reads it. A timing build (`cpu/plugin.json`, `-DHL_CPU`) shows the LFO's own cycles in the title.
+
+## 0.48 (2026-12-13, test build)
+
+- Faster audio, same sound: the PITCH loop is a hardware loop, VOLUME's ramp a step shorter, and almost no slow divisions are left a block (0.2 at the defaults, from 6.0). The page does a fifth of 0.47's divisions a frame. Pixels and sound bit for bit 0.47's.
+
+## 0.47 (2026-12-13)
+
+- The page no longer lags (Tim: laggy with a lot randomized): the still parts (labels, values, box, window and step lines) are kept and put back each frame, and only the dots, tails, the playing step's line and the rotate marker are drawn. Looks and sounds as 0.46.
+
+## 0.46 (2026-12-09)
+
+- Rotate sets where the pattern starts (Tim's idea): the window shows the pattern as written, a small white triangle on the step lines marks where destination 1 starts, and at +4 it starts on step 5. Destination 2 always starts on step 1, so rotate can shift a gate against the second target. The rotation dice move the marker.
+
+## 0.45 (2026-12-08)
+
+- Rotate and the rotation dice move destination 1 only (Tim); destination 2 plays the pattern as written.
+
 ## 0.44 (2026-12-02)
 
 - The line under the window that follows the playing step is 55 % white (8C 8C 96) instead of white, still 2 px (Tim: nice to see, but the dot and its tail are the main feedback). The other step lines stay grey. Works on the OP-1 (Tim).

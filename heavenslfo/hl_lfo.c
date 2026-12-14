@@ -155,7 +155,8 @@ typedef struct {
         int32_t bp, dbp, gn, full, q;
         int src;
     } gm[2];
-} hl_cache;
+    hg_dm dm[2][7];                                               /* hg_gate's divisions to step from (0.48): per destination, */
+} hl_cache;                                                       /* a KEY / SHOT voice's run (0..5) or the position's (6) */
 static hl_cache cache[2];
 static inline hl_cache *cache_of(int pos) { return (pos & 1) ? &cache[1] : &cache[0]; }   /* no 32-bit multiply */
 static const hl_cfg *cfg_of(int pos, const int16_t *w)
@@ -198,7 +199,7 @@ static const hg_rolls *rolls_of(int pos, const hl_steps *st, uint8_t *rnd)
 /* ---- time ---- */
 /* the beat clock, as Heaven's Gates 0.14's clock() for the synth and drum positions (the tick runs before the
  * metronome's render): bp = Q16 beats (0..HG_BEATS_Q) at this block's start, dbp its advance a block */
-static struct { int32_t nx, beat, bp, dbp; uint8_t mov, run, play; volatile uint8_t start; uint32_t calls; } clk = { -1, 0, 0, 0x5555, 0, 0xFF, 0, 0, 0 };
+static struct { int32_t nx, beat, bp, dbp; uint8_t mov, run, play; volatile uint8_t start; uint32_t calls; int32_t dstep, dlen; } clk = { -1, 0, 0, 0x5555, 0, 0xFF, 0, 0, 0, -1, -1 };
 static void clock(const op1_beat_t *c)
 {
     int32_t len = c->len, p, step;
@@ -220,11 +221,14 @@ static void clock(const op1_beat_t *c)
     if (play) { restart = 1; if (!at_beat) p = len; }
     clk.mov = (uint8_t)moving;
     if (restart) clk.beat = 0;
-    int32_t ph = (len - p) / (len >> 16);
+    static hg_dv clk_dv;                                          /* (0.48: stepped; a division at a beat or a new tempo) */
+    int32_t ph = hg_dv_div(&clk_dv, len - p, len >> 16);
     if (ph < 0) ph = 0;
     if (ph > 65535) ph = 65535;
     clk.bp = clk.beat * 65536 + ph;
-    clk.dbp = step / (len >> 16);
+    if (step != clk.dstep || len != clk.dlen) {                   /* (0.48: a division only when the tempo moves) */
+        clk.dbp = step / (len >> 16); clk.dstep = step; clk.dlen = len;
+    }
     int32_t np = p - step;
     if (np < 0) { np += len; clk.beat = (clk.beat + 1) % HG_BEATS; }
     clk.nx = np;
@@ -259,12 +263,12 @@ static void advance(hl_run *r, uint32_t d24)                      /* Q24 a block
 
 /* the gate where a run is: the gate value (Q15, at full amount: the rolls' amounts per cycle) and the pass it is in */
 /* the gate for a destination d: its rate (RATE 2 for destination 2, 0.20) turns its run's beats into steps; each
- * destination's cycles are cached apart (they may be in other passes, so other random rotations) */
+ * destination's cycles are cached apart (destination 2's are never rotated, 0.45) */
 /* (CUSTOM, 0.27: also the start step of the segment it is in, and the gate at full depth: a segment's own depth) */
 /* SYNC and MONO give every consumer of a destination the same run, so the tick, the page, the other pages and each
  * voice asked the same question up to 13 times a block: the last answer is kept, keyed on everything the gate reads
  * (the run's place, the rate, the words' read, the steps and their version, the hold's advance), for this block */
-static int32_t gate_at(int pos, const hl_cfg *cf, int32_t bp, int *pass_out, int32_t *q_out, const hl_dest *d, int *src_out, int32_t *full_out)
+static int32_t gate_at(int pos, const hl_cfg *cf, int32_t bp, int *pass_out, int32_t *q_out, const hl_dest *d, int *src_out, int32_t *full_out, int sv)
 {
     hl_cache *const k = cache_of(pos);
     const hl_steps *st = steps_of(pos);
@@ -283,7 +287,12 @@ static int32_t gate_at(int pos, const hl_cfg *cf, int32_t bp, int *pass_out, int
     }
     int pass; int32_t q;
     hg_where(bp, d->grate, len, &pass, &q);
-    const int rot = hg_rotation(&cf->g, &k->r, pass);
+    if (!sl) {                                                    /* ROTATE (0.46, Tim): where destination 1 plays in */
+        const int rr = hg_rotation(&cf->g, &k->r, pass);          /* the pattern, the pattern as written: +4 starts it */
+        const int32_t qm = (len == HG_MAXSTEPS ? 1 << 21 : 1 << 20) - 1;   /* on step 5 (the window's marker); */
+        q = (q + (int32_t)((uint32_t)rr << 16)) & qm;              /* destination 2 always on step 1 */
+    }
+    const int rot = 0;
     const uint32_t bits = hl_pat_bits(&cf->g, st);
     if (!k->cok2[sl] || bits != k->cbits[sl] || len != k->clen[sl] || rot != k->crot[sl] || cf->g.swing != k->cswing[sl]) {
         hg_cycles_build(cy, bits, len, rot, cf->g.swing);
@@ -294,7 +303,7 @@ static int32_t gate_at(int pos, const hl_cfg *cf, int32_t bp, int *pass_out, int
     g.hold = hg_hold_steps(g.rate, dbp);                          /* SAW / WAS: the top held 5 ms, as the effect */
     const hg_rolls *ro = rolls_of(pos, st, &g.rnd);
     int32_t gn;
-    const int32_t w = hg_gate(&g, ro, cy, q, &gn);
+    const int32_t w = hg_gate_m(&g, ro, cy, q, &gn, &k->dm[sl][(unsigned)sv < 7u ? sv : 6]);
     const int src = cy->src[hg_cycle_of(cy, q)];
     const int32_t full = g.mode == HG_HOLD ? 32767 : w;
     if (src_out) *src_out = src;
@@ -311,6 +320,10 @@ static int32_t gate_at(int pos, const hl_cfg *cf, int32_t bp, int *pass_out, int
 
 /* the run a consumer follows: SYNC the clock; MONO the position's; KEY / SHOT the voice's (v < 0: the position's);
  * destination 2 has its own (0.20: it may run at another rate) */
+static inline int run_stream(int pos, const hl_cfg *cf, int v)   /* which run run_of follows: a voice's 0..5, else 6 */
+{
+    return cf->trig == HL_SYNC || cf->trig == HL_MONO || v < 0 || pos ? 6 : v;
+}
 static const hl_run *run_of(int pos, const hl_cfg *cf, int v, int32_t *bp, const hl_dest *d)
 {
     hl_run *const vr = d->idx ? rv2 : rv, *const sr = d->idx ? rs2 : rs, *const fr = d->idx ? fs2 : fs;
@@ -322,14 +335,30 @@ static const hl_run *run_of(int pos, const hl_cfg *cf, int v, int32_t *bp, const
 }
 /* the modulation (Q15 of the target's reach) for a consumer this block: once a block per consumer. No smoothing (0.15:
  * the shapes make the curves); VOLUME ramps over each block (gain), so a square gate doesn't click there */
+/* (0.50) one answer a block for every consumer on a shared run (SYNC, MONO, the drums and FX): with SYNC the six voices
+ * worked out the same modulation six times. Keyed as gate_at's memo (the block, the words' read, the steps and their
+ * version) and the run's place (a note-on restarts a MONO run between two calls), so what changes between calls is
+ * seen as before */
+static struct { uint32_t calls, gen; const hl_steps *st; uint16_t ver; uint8_t ok, t, done; int32_t m, bp; } mod_sh[2][2];
+#define HL_MOD_SH 1                                               /* (for the host tests' resets) */
 static int32_t mod_now(int pos, const hl_cfg *cf, int v, hl_run *u, const hl_dest *d)
 {
     if (u->stamp == clk.calls) return u->m;
     u->stamp = clk.calls;
+    const hl_cache *kc = cache_of(pos);
+    const int shared = run_stream(pos, cf, v) == 6 && cf == &kc->c;
+    const hl_steps *sst = 0; uint16_t sver = 0;
     int32_t bp, full;
     const hl_run *r = run_of(pos, cf, v, &bp, d);
+    const uint8_t sdone = r ? r->done : 2;
+    if (shared) {
+        sst = steps_of(pos); sver = sst ? sst->ver : 0;
+        const typeof(mod_sh[0][0]) *h = &mod_sh[d->idx & 1][pos & 1];
+        if (h->ok && h->calls == clk.calls && h->gen == kc->gen && h->st == sst && h->ver == sver && h->bp == bp
+            && h->done == sdone) { u->m = h->m; u->t = h->t; return h->m; }
+    }
     int pass = 0, src = 0, own;
-    int32_t s = gate_at(pos, cf, bp, &pass, 0, d, &src, &full);
+    int32_t s = gate_at(pos, cf, bp, &pass, 0, d, &src, &full, run_stream(pos, cf, v));
     hl_dest sd;                                                   /* the destination in this segment (0.27) */
     hl_seg_dest(cf, steps_of(pos), d->idx, src, &sd, &own);
     if (own) s = full;                                            /* its own depth: not scaled by random depths */
@@ -337,16 +366,71 @@ static int32_t mod_now(int pos, const hl_cfg *cf, int v, hl_run *u, const hl_des
     if (sd.target >= HL_OFF) m = 0;
     else if (cf->trig == HL_SHOT && r && (r->done || pass > 0)) {
         if (!r->done) ((hl_run *)r)->done = 1;                    /* one pass played: the gate stops, the offset stays */
-        m = (32767 * sd.offset) / hl_range(sd.target);
+        m = hl_div_range(32767 * sd.offset, hl_range(sd.target));  /* (as C divides; no libgcc call, 0.48) */
     } else m = hl_mod_dest(&sd, s);
     u->m = m;
     u->t = sd.target;
+    if (shared) {
+        typeof(mod_sh[0][0]) *h = &mod_sh[d->idx & 1][pos & 1];
+        h->calls = clk.calls; h->gen = kc->gen; h->st = sst; h->ver = sver; h->m = m; h->t = (uint8_t)sd.target;
+        h->bp = bp; h->done = r ? r->done : 2; h->ok = 1;                 /* (done as left: SHOT's first pass sets it) */
+    }
     return m;
 }
+
+#ifdef HL_CPU
+/* the timing build (cpu/, 0.48; KNOWLEDGE "CPU budget", as Chop And Punch's barcpu): all of our audio work a block
+ * in CYCLES, the tick and every apply and trig call from one tick to the next (TM below). hl_cpu_now: the peak of the
+ * last 256 blocks (~0.37 s); hl_cpu_max: the peak since either position's words, LFO on or slot changed. The page
+ * shows both in thousands, in the title's place. Every block counts */
+volatile uint32_t hl_cpu_now, hl_cpu_max, hl_cpu_blocks;
+/* (0.49) hl_cpu_knob: of hl_cpu_now's block, the cycles inside R246's knob routines (0x01A1DE68, 0x01A1DFEC,
+ * 0x01A1E57C, 0x019F69B0), so ours = hl_cpu_now - hl_cpu_knob */
+volatile uint32_t hl_cpu_knob;
+/* (0.49, third timing build) of hl_cpu_now's block: the tick's cycles, the applies' cycles and how many applies; and
+ * hl_cpu_probe, the most a fixed 4,000-nop loop (outside the white number) took in the last 256 blocks. About 4,000
+ * means nothing cuts into our code; far more means interrupts or stalls do */
+volatile uint32_t hl_cpu_tick, hl_cpu_app, hl_cpu_calls, hl_cpu_probe;
+#ifdef OP1_HOST
+uint32_t host_cycles;
+uint32_t host_cyc(void) { return host_cycles; }
+#endif
+static uint32_t cpu_acc, cpu_win, cpu_key, cpu_kacc, cpu_wink;
+static uint32_t cpu_tacc, cpu_aacc, cpu_nacc, cpu_wint, cpu_wina, cpu_winn, cpu_prb, cpu_winp; static uint16_t cpu_n;
+static void __attribute__((noinline)) cpu_probe(void)            /* 4,000 single-cycle instructions, a hardware loop */
+{
+    for (int i = 0; i < 4000; i++) __asm__ volatile ("nop;");
+}
+static void cpu_block(void)                                       /* at the tick's start: the block before is done */
+{
+    uint32_t k = 2166136261u;
+    for (int pos = 0; pos < 2; pos++) {
+        const int16_t *w = LFO_WORDS(pos);
+        k = (k ^ (uint32_t)(uintptr_t)w) * 16777619u; k = (k ^ (uint32_t)LFO_ON(pos)) * 16777619u;
+        for (int i = 0; i < 8; i++) k = (k ^ (uint16_t)w[i]) * 16777619u;
+    }
+    const uint32_t c = cpu_acc, kc = cpu_kacc, tc = cpu_tacc, ac = cpu_aacc, nc = cpu_nacc;
+    cpu_acc = cpu_kacc = cpu_tacc = cpu_aacc = cpu_nacc = 0; hl_cpu_blocks++;
+    if (k != cpu_key) { cpu_key = k; hl_cpu_now = hl_cpu_max = cpu_win = cpu_wink = hl_cpu_knob = 0; cpu_n = 0; }
+    if (c > cpu_win) { cpu_win = c; cpu_wink = kc; cpu_wint = tc; cpu_wina = ac; cpu_winn = nc; }
+    if (cpu_prb > cpu_winp) cpu_winp = cpu_prb;
+    if (c > hl_cpu_max) hl_cpu_max = c;
+    if (++cpu_n >= 256) {
+        hl_cpu_now = cpu_win; hl_cpu_knob = cpu_wink; hl_cpu_tick = cpu_wint; hl_cpu_app = cpu_wina; hl_cpu_calls = cpu_winn;
+        hl_cpu_probe = cpu_winp;
+        cpu_win = cpu_wink = cpu_wint = cpu_wina = cpu_winn = cpu_winp = 0; cpu_n = 0;
+    }
+}
+#endif
 
 /* the feature tick: every 64-sample block, before the metronome (audio thread) */
 static void hl_tick(const op1_beat_t *beat)
 {
+#ifdef HL_CPU
+    cpu_block();
+    { const uint32_t p0 = hl_cyc(); cpu_probe(); cpu_prb = hl_cyc() - p0; }
+    const uint32_t c_in = hl_cyc();
+#endif
     clock(beat);
     clk.calls++;
     for (int pos = 0; pos < 2; pos++) {                           /* each position's speed: the tempo, or a free rate */
@@ -371,19 +455,22 @@ static void hl_tick(const op1_beat_t *beat)
         int32_t bp, q;
         const hl_run *r = run_of(pos, cf, last_v, &bp, &d1);
         int pass;
-        gate_at(pos, cf, bp, &pass, &q, &d1, 0, 0);
+        gate_at(pos, cf, bp, &pass, &q, &d1, 0, 0, run_stream(pos, cf, last_v));
         hl_ui[pos].step = (uint8_t)hg_step_index(q, cf->g.swing, hl_pat_len(&cf->g, steps_of(pos)));
         hl_ui[pos].pass = (uint8_t)pass;
         hl_ui[pos].q = q;
         hl_ui[pos].still = (uint8_t)(cf->trig == HL_SHOT && r && (r->done || pass > 0));
         r = run_of(pos, cf, last_v, &bp, &d2);                    /* destination 2's playhead, at its own rate (0.20) */
-        gate_at(pos, cf, bp, &pass, &q, &d2, 0, 0);
+        gate_at(pos, cf, bp, &pass, &q, &d2, 0, 0, run_stream(pos, cf, last_v));
         hl_ui[pos].pass2 = (uint8_t)pass;
         hl_ui[pos].q2 = q;
         hl_ui[pos].still2 = (uint8_t)(cf->trig == HL_SHOT && r && (r->done || pass > 0));
         hl_ui[pos].blocks++;
     }
     post_view();
+#ifdef HL_CPU
+    { const uint32_t d = hl_cyc() - c_in; cpu_acc += d; cpu_tacc += d; }
+#endif
 }
 static void hl_midi_start(void) { clk.start = 1; }
 
@@ -411,11 +498,14 @@ static void pitch(int32_t *x, int n, int32_t m)
     const int k = oct >> 16;                                      /* -2 .. 1 */
     const uint32_t f = (uint32_t)oct & 0xFFFF, i = f >> 10, r = f & 1023;
     const uint32_t q = exp2_tab[i] + (((exp2_tab[i + 1] - exp2_tab[i]) * r) >> 10);
-    int32_t last_in = 0, last_out = 0;
+    /* (0.48: ~x[0] is never x[0], so the first one is worked out with no j == 0 test, and the step that repeats is
+     * the straight path: a hardware loop of 5 instructions a step, was 11 and two jumps) */
+    int32_t last_in = ~x[0], last_out = 0;
     for (int j = 0; j < n; j++) {
-        if (j == 0 || x[j] != last_in) {
-            last_in = x[j];
-            int32_t y = scale_inc(x[j], q);
+        const int32_t in = x[j];
+        if (__builtin_expect(in != last_in, 0)) {
+            last_in = in;
+            int32_t y = scale_inc(in, q);
             if (k > 0) y = y > 0x3FFFFFFF ? 0x7FFFFFFF : (y < -0x3FFFFFFF ? -0x7FFFFFFF : y * 2);
             else if (k < 0) y >>= -k;
             last_out = y;
@@ -432,9 +522,9 @@ static void gain(int16_t *b, int n, int sh, int32_t m, hl_run *u)
     u->g = g1;
     if (g0 >= 32767 && g1 >= 32767) return;
     const int32_t dg = g1 - g0;                                   /* the ramp added up, not multiplied (exact) */
-    int32_t acc = 0;                                              /* (g1 - g0) x i */
-    for (int i = 0; i < n; i++) {
-        const int16_t g = (int16_t)(g0 + (acc >> sh));           /* 0..32767: a 16 x 16 product, one cycle */
+    int32_t acc = g0 << sh;                                       /* (g0 << sh) + (g1 - g0) x i: its >> sh is g0 + */
+    for (int i = 0; i < n; i++) {                                 /* ((g1 - g0) x i >> sh) exactly (0.48: one add less) */
+        const int16_t g = (int16_t)(acc >> sh);                  /* 0..32767: a 16 x 16 product, one cycle */
         b[i] = (int16_t)((b[i] * g) >> 15);
         acc += dg;
     }
@@ -455,9 +545,14 @@ static int32_t full_total(int32_t m, const int16_t *row)
     const int32_t t = m * span / sc, cap = 32767 * PIECES;         /* (|m| <= 32768, span < 65536: fits) */
     return t > cap ? cap : (t < -cap ? -cap : t);
 }
+#ifdef HL_CPU                                                     /* (0.49) the timing build: R246's own share */
+#define KN_CALL(call) { const uint32_t k_ = hl_cyc(); call; cpu_kacc += hl_cyc() - k_; }
+#else
+#define KN_CALL(call) call;
+#endif
 #define IN_PIECES(total, mod, call) \
     { int32_t r_ = (total); do { const int32_t c_ = r_ > 32767 ? 32767 : (r_ < -32767 ? -32767 : r_); \
-        int16_t mod = (int16_t)c_; call; r_ -= c_; } while (r_); }
+        int16_t mod = (int16_t)c_; KN_CALL(call) r_ -= c_; } while (r_); }
 static void row_full(int32_t m, const int16_t *row, int16_t *p) { IN_PIECES(full_total(m, row), mod, FX_KNOB_MOD(&mod, row, p)) }
 static void env_full(int k, int32_t m, int16_t *b) { IN_PIECES(full_total(m, ENV_ROW(k)), mod, ENV_MOD(k, &mod, b)) }
 static void eng_full(int drum, int k, int32_t m, int e, int16_t *b)
@@ -572,6 +667,7 @@ static void post_view(void)
 {
     if (SNAP_FRESH) return;                                       /* the screen hasn't taken the last one */
     const int pos = VIEW_POS();
+    if (!pos) { const int pg = SYNTH_PAGE(); if (pg < 0 || pg > 2) return; }   /* (0.49) the LFO page: nothing to post */
     const int16_t *w = LFO_WORDS(pos);
     if (!LFO_ON(pos) || !hl_match(w)) return;
     const hl_cfg *cf = cfg_of(pos, w);
@@ -661,8 +757,8 @@ static void step_enter(int pos, const int16_t *w)                 /* the segment
     hl_cfg cf; hl_read(&cf, w);
     hl_steps tmp; const hl_steps *s = view_steps(w, &cf, &tmp);
     hg_rolls r; hl_rolls(&r, cf.seed);
-    const int rot = hg_rotation(&cf.g, &r, hl_ui[pos].pass), n = s->len;
-    hl_sel[pos] = (uint8_t)hl_seg_start(s, (((int)hl_ui[pos].step - rot) % n + n) % n);
+    const int n = s->len;                                         /* (the window as written since 0.46) */
+    (void)r; hl_sel[pos] = (uint8_t)hl_seg_start(s, (int)hl_ui[pos].step % n);
     hl_step[pos] = 1;
 }
 /* a segment's place in the window (0 = the first; the pattern's steps rotated) and the segment at a place */
@@ -777,7 +873,7 @@ static void step_turn(int16_t *w, int pos, int knob, int st, int shift, int set)
     if ((!set && !shift && knob == 0) || (set && knob == 2)) {    /* blue (white on the settings page, with or without
                                                                      * Shift: Tim): the periods as the window has them, right */
         hg_rolls r; hl_rolls(&r, cf.seed);                        /* from the last round to the first; left of the */
-        const int rot = hg_rotation(&cf.g, &r, hl_ui[pos].pass), sv = hl_sel[pos];   /* first RESET, then CLEAR (Tim) */
+        const int rot = 0, sv = hl_sel[pos];   /* first RESET, then CLEAR (Tim); unrotated since 0.46 */ (void)r;
         const int n = hl_seg_count(vs);
         int k = sv == HL_SEL_CLEAR ? -2 : sv == HL_SEL_RESET ? -1 : seg_place(vs, a, rot);
         k += st;
@@ -1017,15 +1113,27 @@ static void hl_event(int id, int32_t arg)
 }
 
 extern const op1_screen_t SCREEN_heavensgates;
+#ifdef HL_CPU                                                     /* the timing build: each call's cycles into the block's */
+#define TIMED_APPLY(f) static int t_##f(void *self, const int16_t *w, int pass) \
+    { const uint32_t c = hl_cyc(); const int r = f(self, w, pass); const uint32_t d = hl_cyc() - c; \
+      cpu_acc += d; cpu_aacc += d; cpu_nacc++; return r; }
+/* (0.49) not the trigs: they run in R246's note-on on the key or a sequencer thread (0x019673DC before core_note_on),
+ * and an audio callback that cut into one was counted whole (Tim's 577k / 625k) */
+TIMED_APPLY(hl_apply_synth) TIMED_APPLY(hl_apply_drum) TIMED_APPLY(hl_apply_fx)
+#define TM(f) t_##f
+#else
+#define TM(f) f
+#endif
+#define HL_FEATURE_ID "hvnsg8s"                                   /* the timing build too (Tim: one id, a version) */
 static const op1_lfo_type hl_type = {
     .name = HL_NAME, .stock_class = OP1_LFO_CLASS_MIDI, .marker = HL_MARK, .match = hl_match,
-    .apply_synth = hl_apply_synth, .apply_drum = hl_apply_drum, .apply_fx = hl_apply_fx,
+    .apply_synth = TM(hl_apply_synth), .apply_drum = TM(hl_apply_drum), .apply_fx = TM(hl_apply_fx),
     .trig_synth = hl_trig_synth, .trig_drum = hl_trig_drum, .trig_fx = hl_trig_fx,
     .svg = "usbout.svg", .screen = &SCREEN_heavensgates,             /* an empty SVG: the page is drawn in code */
     .press = hl_press, .turn = hl_turn, .midi_start = hl_midi_start,
 };
 static const char *const hl_claims[] = { "lfo:" HL_NAME, 0 };
 const op1_feature_t FEATURE_heavensgates = {
-    .api = OP1_FEATURE_API, .priority = 500, .name = "hvnsg8s", .tick = hl_tick, .lfo = &hl_type, .event = hl_event,
+    .api = OP1_FEATURE_API, .priority = 500, .name = HL_FEATURE_ID, .tick = hl_tick, .lfo = &hl_type, .event = hl_event,
     .input = hl_input, .claims = hl_claims,
 };

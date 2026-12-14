@@ -75,8 +75,48 @@ int hg_rotation(const hg_set *s, const hg_rolls *r, int pass);  /* the rotation 
 int32_t hg_step_at(int i, int swing);                         /* where step i starts, Q16 steps */
 int hg_step_index(int32_t q, int swing, int len);             /* the step under way at q */
 void hg_cycles_build(hg_cycles *c, uint32_t bits, int len, int rot, int swing);
-/* the gate at q (Q16 steps in the pattern): returns the shape at full depth (Q15); *gain = the gain at the set depth */
+/* a division kept to step from (0.48, Chop And Punch's speed lesson 4, widened): x / d exactly as C divides it, for any
+ * int32 x and d >= 1. While x >= 0 (and d <= 2^30), the last answer is kept with its remainder (q d + r = x, 0 <= r < d),
+ * and so are the last four moves' quotients and remainders (a window's columns move by a few sizes). When the caller's
+ * x moves on by one of those again, that is two adds and a carry; a new move, a new d or x < 0 divides. One per caller
+ * and thread: hg_gate_m's u (its place in the cycle) and its shape's slope, and the clock's phase */
+#define HG_DM_S 4
+typedef struct { int32_t d, x, q, r, sa[HG_DM_S], sq[HG_DM_S], sr[HG_DM_S]; uint8_t sn; } hg_dv;
+static inline __attribute__((always_inline)) int32_t hg_dv_div(hg_dv *m, int32_t x, int32_t d)
+{
+    if (x >= 0 && d == m->d) {
+        const int32_t diff = x - m->x, a = diff < 0 ? -diff : diff;   /* (x, m->x in 0..2^31 - 1: no overflow) */
+        int32_t aq = 0, ar = -1;
+        for (int k = 0; k < HG_DM_S; k++) if (a == m->sa[k]) { aq = m->sq[k]; ar = m->sr[k]; break; }
+        if (ar < 0) {
+            aq = a / d;
+#ifdef __bfin__
+            __asm__ ("" : "+d"(aq));                    /* (else GCC makes the remainder a second libgcc call) */
+#endif
+            ar = a - aq * d;
+            const int k = m->sn; m->sa[k] = a; m->sq[k] = aq; m->sr[k] = ar; m->sn = (uint8_t)((k + 1) & (HG_DM_S - 1));
+        }
+        int32_t q = m->q, r = m->r;
+        if (diff >= 0) { q += aq; r += ar; if (r >= d) { r -= d; q++; } }
+        else { q -= aq; r -= ar; if (r < 0) { r += d; q--; } }
+        m->x = x; m->q = q; m->r = r;
+        return q;
+    }
+    int32_t q = x / d;
+    if (x < 0 || d > 0x40000000) return q;              /* (not kept: C's remainder is negative there; r + d must fit) */
+#ifdef __bfin__
+    __asm__ ("" : "+d"(q));
+#endif
+    m->d = d; m->x = x; m->q = q; m->r = x - q * d;
+    for (int k = 0; k < HG_DM_S; k++) m->sa[k] = -1;
+    return q;
+}
+/* the gate at q (Q16 steps in the pattern): returns the shape at full depth (Q15); *gain = the gain at the set depth.
+ * hg_gate_m: the same, its divisions stepped from m's (0.48; m: the caller's own, zeroed to start): the place in the
+ * cycle (u), the shape's slope (f) and SAW / WAS's hold, kept as its inputs were */
+typedef struct { hg_dv u, f; int32_t hk, hd, hv; } hg_dm;
 int32_t hg_gate(const hg_set *s, const hg_rolls *r, const hg_cycles *c, int32_t q, int32_t *gain);
+int32_t hg_gate_m(const hg_set *s, const hg_rolls *r, const hg_cycles *c, int32_t q, int32_t *gain, hg_dm *m);
 int hg_cycle_of(const hg_cycles *c, int32_t q);              /* the cycle under way at q (its start step: c->src[k]) */
 /* beats (Q16, 0..HG_BEATS_Q) at a rate, for a pattern of len steps -> the pass (0..7) and the position (Q16 steps) */
 void hg_where(int32_t beats, int rate, int len, int *pass, int32_t *q);

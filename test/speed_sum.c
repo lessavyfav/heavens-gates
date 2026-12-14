@@ -1,7 +1,8 @@
 /* Heaven's Gates (the LFO) old against new (a speed change must not change what the LFO does): random words (every
  * field), random step sets in the 40 places, blocks of the tick and every apply R246 makes (6 voices' passes 1, 0 and 2,
  * the FX passes, the drums), note-ons, the tape, the screen taking the snapshot, turns and step edits mid-block; a
- * checksum of everything the LFO writes. argv: runs, then r (random), d (the defaults) or dk (defaults, KEY).
+ * checksum of everything the LFO writes. argv: runs, then r (random), d (the defaults), dk (defaults, KEY) or n
+ * (random, and note-ons between two applies of a block, 0.50).
  * Build against both sources (OLD: a copy of heavenslfo/ before the change) and diff:
  *   cc -std=gnu99 -O1 -DOP1_HOST -DHL_LFO_C='"'$OLD/hl_lfo.c'"' -I mock -I $OLD -I $SDK speed_sum.c harness.c \
  *      $OLD/hl_words.c $OLD/hg_model.c $OLD/hl_steps.c -lm -o hg_old
@@ -73,6 +74,9 @@ static void reset_all(void)
     memset(&clk, 0, sizeof clk); clk.nx = -1; clk.run = 0xFF;
     memset(rv, 0, sizeof rv); memset(rs, 0, sizeof rs); memset(fs, 0, sizeof fs); memset(dbp_of, 0, sizeof dbp_of); memset(rv2, 0, sizeof rv2); memset(rs2, 0, sizeof rs2); memset(fs2, 0, sizeof fs2); memset(use_v, 0, sizeof use_v); memset(use_s, 0, sizeof use_s);
     memset(cache, 0, sizeof cache); memset((void *)hl_page, 0, sizeof hl_page); memset((void *)hl_step, 0, sizeof hl_step);
+#ifdef HL_MOD_SH
+    memset(mod_sh, 0, sizeof mod_sh);                            /* (0.50) */
+#endif
     hl_store_clear(); kv_n = 0; toasts = 0; memset(host_slot_words, 0, sizeof host_slot_words);
     memset(hl_ui, 0, sizeof hl_ui); hl_ui[0].step = 1;            /* the playhead in step 2 */
     memset(use_v2, 0, sizeof use_v2); memset(use_s2, 0, sizeof use_s2); memset(use_d, 0, sizeof use_d);
@@ -133,7 +137,8 @@ int main(int argc, char **argv)
     for (int run = 0; run < N; run++) {
         reset_all();
         sum_rs ^= (uint32_t)run * 2654435761u;
-        const int dflt = argc > 2 && argv[2][0] == 'd';             /* the defaults: SYNC, VOLUME, 1/16 (a profile) */
+        const int dflt = argc > 2 && argv[2][0] == 'd';
+        const int midn = argc > 2 && argv[2][0] == 'n';             /* (0.50) n: random, and note-ons between two applies */             /* the defaults: SYNC, VOLUME, 1/16 (a profile) */
         if (dflt) { hl_defaults(host_lfo_words[0]); hl_defaults(host_lfo_words[1]); if (argv[2][1] == 'k') hl_put(host_lfo_words[0], HL_F_TRIG, HL_KEY); }
         else { rand_words(host_lfo_words[0]); rand_words(host_lfo_words[1]); if (rn(2)) rand_steps(); }
         clock_start(60 + (int)rn(140));
@@ -161,6 +166,7 @@ int main(int argc, char **argv)
                 const int32_t ps = (int32_t)(rn(2) ? rn(1u << 24) : (uint32_t)-(int32_t)rn(1u << 24));
                 for (int i = 0; i < 128; i++) host_pitch[i] = rn(16) ? ps : (int32_t)(rn(1u << 31) - (1u << 30));
                 for (int i = 0; i < 8; i++) host_stage[i] = (int16_t)rn(32768);
+                if (midn && rn(5) == 0) hl_trig_synth(host_lfo_obj[rn(6)], host_lfo_words[0]);   /* the key thread */
                 r = r * 3u + (uint32_t)hl_apply_synth(host_lfo_obj[v], host_lfo_words[0], 1);
                 r = r * 3u + (uint32_t)hl_apply_synth(host_lfo_obj[v], host_lfo_words[0], 0);
                 r = r * 3u + (uint32_t)hl_apply_synth(host_lfo_obj[v], host_lfo_words[0], 2);
@@ -170,8 +176,10 @@ int main(int argc, char **argv)
             for (int i = 0; i < 8; i++) host_stage[i] = (int16_t)rn(32768);
             r = r * 3u + (uint32_t)hl_apply_fx(0, host_lfo_words[0], 2);
             r = r * 3u + (uint32_t)hl_apply_drum(0, host_lfo_words[1], 3);
+            if (midn && rn(4) == 0) hl_trig_drum(0, host_lfo_words[1]);
             r = r * 3u + (uint32_t)hl_apply_drum(0, host_lfo_words[1], 4);
             for (int i = 0; i < 64; i++) host_bus[i] = (int16_t)(rn(65536) - 32768);
+            if (midn && rn(4) == 0) hl_trig_drum(0, host_lfo_words[1]);
             r = r * 3u + (uint32_t)hl_apply_fx(0, host_lfo_words[1], 5);
             r = r * 3u + (uint32_t)hl_apply_fx(0, host_lfo_words[1], 3);
             for (int i = 0; i < 64; i++) mix8((uint16_t)host_bus[i]);

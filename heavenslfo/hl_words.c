@@ -85,12 +85,22 @@ static int clampi(int v, int lo, int hi) { return v < lo ? lo : (v > hi ? hi : v
 int hl_match(const int16_t *w) { return ((uint16_t)w[7] >> 8) == HL_MARK; }
 int hl_range(int target) { return target == HL_T_PITCH ? HL_SEMI : HL_PCT; }
 
+/* GCC knows values like these are small and not negative, and then divides them as signed numbers: a libgcc call on
+ * the Blackfin (about 190 cycles), even by a constant. An empty asm hides what it knows, so an unsigned division by a
+ * constant stays a multiply (0.48: the page's labels and words, each frame) */
+static inline unsigned opaque(unsigned v)
+{
+#ifdef __bfin__
+    __asm__ ("" : "+d"(v));
+#endif
+    return v;
+}
 void hl_read(hl_cfg *c, const int16_t *w)
 {
     hg_set *g = &c->g;
     g->pat = (uint8_t)hl_pat_get(w);                  /* (a code: USER 36..45 has no model pattern; hl_pat_bits) */
     const unsigned wd = lim(hl_get(w, HL_F_WIDTH), 101);
-    g->width = (int16_t)((wd * 32767u + 50u) / 100u);         /* 50 % = 16384: SAW / WAS straight */
+    g->width = (int16_t)(opaque(wd * 32767u + 50u) / 100u);         /* 50 % = 16384: SAW / WAS straight */
     g->shape = (uint8_t)lim(hl_get(w, HL_F_SHAPE), HG_SHAPE_N);
     g->mode = (uint8_t)lim(hl_get(w, HL_F_MODE), HG_MODE_N);
     c->rate = (uint8_t)lim(hl_get(w, HL_F_RATE), HL_RATE_N);
@@ -193,17 +203,20 @@ static char *cat(char *p, const char *s) { while (*s) *p++ = *s++; *p = 0; retur
 static char *num(char *p, unsigned v)
 {
     char t[8]; int n = 0;
-    do t[n++] = (char)('0' + v % 10); while (v /= 10);
+    do { v = opaque(v); t[n++] = (char)('0' + v % 10); v /= 10; } while (v);
     while (n) *p++ = t[--n];
     *p = 0;
     return p;
 }
 char *hl_rate_text(char *p, int rate)
 {
-    if (rate >= HL_FREE_N) return cat(p, hg_rate_name[(rate - HL_FREE_N) % HG_NRATES]);
-    const unsigned c = hl_free_centi[rate < 0 ? 0 : rate];
+    if (rate >= HL_FREE_N) return cat(p, hg_rate_name[opaque((unsigned)(rate - HL_FREE_N)) % HG_NRATES]);
+    const unsigned c = opaque(hl_free_centi[rate < 0 ? 0 : rate]);
     if (c >= 1000) p = num(p, (c + 50) / 100);                /* 10 Hz and up: whole hertz */
-    else if (c >= 100) { p = num(p, c / 100); *p++ = '.'; p = num(p, (c % 100 + 5) / 10 % 10); }
+    else if (c >= 100) {                                      /* ((c % 100 + 5) / 10 % 10: 10 only comes as 0) */
+        const unsigned d = opaque(c % 100 + 5) / 10;
+        p = num(p, c / 100); *p++ = '.'; p = num(p, d == 10 ? 0 : d);
+    }
     else { p = cat(p, "0."); if (c < 10) *p++ = '0'; p = num(p, c); }
     return cat(p, " hz");
 }
@@ -222,6 +235,7 @@ static inline int32_t div_range(int32_t x, int r)
     const uint32_t q = r == HL_SEMI ? a / HL_SEMI : a / HL_PCT;
     return x < 0 ? -(int32_t)q : (int32_t)q;
 }
+int32_t hl_div_range(int32_t x, int r) { return div_range(x, r); }   /* (the page's and SHOT's offsets, 0.47) */
 static int32_t mod_of(int pol, int target, int depth, int offset, int32_t s)
 {
     if (s < 0) s = 0;

@@ -123,7 +123,7 @@ def page():
 <p>The window shows one pass of the pattern, 16 steps, on every page. Its height is the target's full range.</p>
 <ul class="tight"><li><b>Dark blue</b> is the gate at 100 % depth.</li><li><b>Light blue</b> is the gate as set.</li></ul>
 <p>Lower depth shrinks the light blue. Two controls on the Settings Page change it too (see <em>Target, polarity and trigger</em>): pol 1 sets which way it faces and the offset moves it up or down. With + the shape stands on the floor, with - it hangs from the top, and with +- it sits on the middle line.</p>
-<p>A white dot follows the gate as it plays, with a short tail. A line under the window marks each period, and the playing step's line turns white. With the KEY and SHOT triggers they follow the last note played.</p>
+<p>A white dot follows the gate as it plays, with a short tail. A line under the window marks each period, and the playing step's line turns white. A small white triangle on the lines marks where rotate starts the pattern. With the KEY and SHOT triggers they follow the last note played.</p>
 <p>The box marks the row the encoders turn; Shift, held or tapped on, moves it down. LFO OFF shows while the sound's LFO is off.</p>""",
         fig('hvnsg8s-ex02.png', 'A sidechain pump: 04 4TH SAW 100 % on VOLUME, - at 80 %.', 'VOLUME, - at 80 %: a pump.')
         + fig('hvnsg8s-ex04.png', 'A filter sweep: 02 16TH TRI 0 % on the green knob, + at 70 %, offset -20 %.', 'A knob, + at 70 %, offset -20 %.')
@@ -135,7 +135,7 @@ def page():
 <ul class="tight"><li>SAW at 100 %: a sidechain pump.</li><li>SAW at 0 %: a reverse swell.</li><li>WAS at 0 %: a pluck.</li><li>WAS at 100 %: hold, then cut.</li></ul>
 <p><b>Mode:</b> NORM plays the gate as set, FLIP inverts it and HOLD keeps it open.</p>
 <p><b>Rate</b> is the length of a step. Synced rates follow the tempo, from 1/32 to 2/1; at 1/16 a pattern lasts one bar. Past 2/1 come free rates, 0.05 to 80 Hz, counted in steps a second.</p>
-<p><b>Rotate</b> moves the pattern by whole steps: + later, - earlier. <b>Swing</b> delays every second step. 50 % is straight and 75 % a heavy shuffle; below 50 % the step comes early.</p>""",
+<p><b>Rotate</b> sets where the pattern starts, in whole steps: at +4 it starts on step 5, at the white triangle. The window still shows the pattern as written, and destination 2 always starts on step 1. <b>Swing</b> delays every second step. 50 % is straight and 75 % a heavy shuffle; below 50 % the step comes early.</p>""",
         fig('hvnsg8s-main-shift.png', 'The Main Page with Shift held: the bottom row RATE, WIDTH, ROTATE, SWING is boxed.', 'Shift held: 14 SON, SIN, rotate -2, swing 58 %.')
         + fig('hvnsg8s-free.png', 'Shift held at a free rate: RATE reads 8.9 HZ.', 'A free rate: 8.9 steps a second.'), 'shapes', 'figs2')
     sets = sheet('The Settings Page', f"""
@@ -176,7 +176,7 @@ def page():
     [W, 'Rate 2: SAME, or a rate of its own'],
     [O, 'Pol 2: -, +- or +']], 'encs')}
 <p><b>Rate 2</b> plays the same pattern and shape at another speed. Set the volume to 1/16 and a filter to 2/1 for a fast chop over a slow sweep, or a knob to 1/8T against 1/16 for three against four. A note or a tape start restarts both.</p>
-<p>While {S} is held here, the window shows destination 2. A lilac dot follows it on every page.</p>""",
+<p>While {S} is held here, the window shows destination 2. A lilac dot follows it on every page. Rotate doesn't move destination 2, so a rotated volume gate can land off a second target.</p>""",
         fig('hvnsg8s-d2d.png', 'The Settings Page with Shift held: TARGET 2 INST with a green circle, DEPTH 2 50 %, RATE 2 SAME, POL 2 +, the window showing the green knob.', 'Shift held: target 2 is the green engine knob, + at 50 %.')
         + fig('hvnsg8s-two.png', 'The Main Page with two playhead dots, white and lilac, on 01 CLASS SIN.', 'Two dots: white for the volume, lilac for the green knob.'), 'dest2', 'figs2')
     step = sheet('The Step Edit Page', f"""
@@ -210,7 +210,7 @@ def page():
     [G, 'Depths, up to the set depth. ' + S + ': widths, 10 to 90 %', 'Offsets, up to half the range. ' + S + ': depths 2'],
     [W, 'Shapes. ' + S + ': rotations', ''],
     [O, '', 'Pol 1. ' + S + ': pol 2']], 'holds')}
-<p>Random values belong to the pattern, like edits on the Step Edit Page: every sound on that pattern plays them, and they stay when the OP-1 is off. Rotations belong to the sound, one for each pass, repeating every 8 passes. A random target is never the period's other target.</p>""",
+<p>Random values belong to the pattern, like edits on the Step Edit Page: every sound on that pattern plays them, and they stay when the OP-1 is off. Rotations belong to the sound, one for each pass, repeating every 8 passes, and move destination 1 only. A random target is never the period's other target.</p>""",
         fig('hvnsg8s-random.png', '01 CLASS after holds: DEPTH, SHAPE and WIDTH read ???, every cycle different.', 'After holding ' + G + ', ' + W + ' and Shift + ' + G + '.'), 'random')
     pats = f"""<section class="sheet pats"><h4 id="patterns">The patterns</h4>
 <p class="patintro">A lit cell starts a period; each dark cell extends it by a step. At SQU 50 %, a two-step period plays open, shut. The classic trance gates are 01 CLASS, 03 8TH, 08 GALP, 21 L-SHT and 22 STUT. For a sixteenth offbeat, use 03 8TH with ROTATE at +1. USER 01 to USER 10 follow the 30.</p>

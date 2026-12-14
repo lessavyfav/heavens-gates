@@ -118,6 +118,7 @@ char *hl_rate_text(char *p, int rate);       /* "1/16", "0.05 hz", "8.9 hz", "80
 /* the modulation for a gate value s (Q15, 0..32767): -32767..32767 = -/+ the full reach of the target */
 int32_t hl_mod(const hl_cfg *c, int32_t s);
 int32_t hl_mod_dest(const hl_dest *d, int32_t s);   /* the same for one destination */
+int32_t hl_div_range(int32_t x, int r);       /* x / r as C divides, r = hl_range(): a multiply, no libgcc division */
 /* the rolls a sound's seeds give (bits 72..103): the same every time, so a saved sound keeps them */
 void hl_rolls(hg_rolls *r, const uint8_t seed[4]);
 #endif

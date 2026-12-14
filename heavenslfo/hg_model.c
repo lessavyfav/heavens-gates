@@ -51,13 +51,17 @@ int hg_rotation(const hg_set *s, const hg_rolls *r, int pass)
     return (s->rnd & HG_R_ROT) ? r->rot[(unsigned)pass % HG_PASSES] & 15 : s->rot;
 }
 
-int32_t hg_step_at(int i, int swing)                          /* an odd step starts at 2 x swing of its pair (25..75 %) */
+/* an odd step starts at 2 x swing of its pair (25..75 %); unsigned, so GCC divides by 100 with a multiply (0.47: a
+ * signed division by a constant is a libgcc call on the Blackfin, ~190 cycles, and the page's step asked up to 16 a block) */
+static int32_t swing_q(int swing) { return (int32_t)((uint32_t)swing * 131072u / 100u); }
+int32_t hg_step_at(int i, int swing)
 {
-    return (i & 1) ? (int32_t)(i - 1) * HG_ONE + (int32_t)swing * 131072 / 100 : (int32_t)i * HG_ONE;
+    return (i & 1) ? (int32_t)(i - 1) * HG_ONE + swing_q(swing) : (int32_t)i * HG_ONE;
 }
 int hg_step_index(int32_t q, int swing, int len)
 {
-    for (int i = len - 1; i > 0; i--) if (hg_step_at(i, swing) <= q) return i;
+    const int32_t sw = swing_q(swing);
+    for (int i = len - 1; i > 0; i--) if (((i & 1) ? (int32_t)(i - 1) * HG_ONE + sw : (int32_t)i * HG_ONE) <= q) return i;
     return 0;
 }
 
@@ -110,25 +114,26 @@ static int32_t saw(int32_t t, int32_t W)
 /* a shape at u (0..32767 of the cycle), width W (Q15) -> 0..32767. SAW and WAS hold the top for hq (Q15 of the cycle):
  * SAW reaches it hq before the cycle ends, WAS leaves it hq after it starts (0.12: a steep curve's top was over before
  * the declick got there, so the loudest part went missing) */
-static int32_t shape(int sh, int32_t u, int32_t W, int32_t hq)
+#define SDIV(x, d) (f_dm ? hg_dv_div(f_dm, (x), (d)) : (x) / (d))    /* (0.48: stepped when the caller keeps one) */
+static int32_t shape(int sh, int32_t u, int32_t W, int32_t hq, hg_dv *f_dm)
 {
     int32_t v;
     if (sh == HG_SQU) return u < W ? 32767 : 0;
     if (sh == HG_SAW) {
         if (u >= 32768 - hq) return 32767;
-        return saw(hq ? (u << 15) / (32768 - hq) : u, W);
+        return saw(hq ? SDIV(u << 15, 32768 - hq) : u, W);
     }
     if (sh == HG_WAS) {                                        /* SAW backwards */
         if (u < hq) return 32767;
-        return saw(32767 - (hq ? ((u - hq) << 15) / (32768 - hq) : u), W);
+        return saw(32767 - (hq ? SDIV((u - hq) << 15, 32768 - hq) : u), W);
     }
     if (W <= 0) v = sh == HG_TRI ? 32767 - u : 32767 - rc(u);               /* falls from the top */
     else if (W >= 32767) v = sh == HG_TRI ? u : rc(u);                      /* rises to it */
     else if (u < W) {
-        const int32_t f = (u << 15) / W;
+        const int32_t f = SDIV(u << 15, W);
         v = sh == HG_TRI ? f : rc(f);
     } else {
-        const int32_t f = ((u - W) << 15) / (32768 - W);
+        const int32_t f = SDIV((u - W) << 15, 32768 - W);
         v = sh == HG_TRI ? 32768 - f : 32767 - rc(f);
     }
     return v < 0 ? 0 : (v > 32767 ? 32767 : v);
@@ -140,7 +145,8 @@ int hg_cycle_of(const hg_cycles *c, int32_t q)
     for (int i = 0; i < c->n; i++) { if (c->at[i] <= q) k = i; else break; }
     return k < 0 ? c->n - 1 : k;                               /* before the first: the last one's (round the end) */
 }
-int32_t hg_gate(const hg_set *s, const hg_rolls *r, const hg_cycles *c, int32_t q, int32_t *gain)
+int32_t hg_gate(const hg_set *s, const hg_rolls *r, const hg_cycles *c, int32_t q, int32_t *gain) { return hg_gate_m(s, r, c, q, gain, 0); }
+int32_t hg_gate_m(const hg_set *s, const hg_rolls *r, const hg_cycles *c, int32_t q, int32_t *gain, hg_dm *m)
 {
     const int n = c->n;
     int k = -1;
@@ -151,7 +157,8 @@ int32_t hg_gate(const hg_set *s, const hg_rolls *r, const hg_cycles *c, int32_t 
     const int src = c->src[k];
     int32_t len = (b - a) >> 8;
     if (len < 1) len = 1;
-    int32_t u = ((q - a) << 8) / len;                          /* Q16 of the cycle (q - a <= 32 steps = 2^21) */
+    int32_t u = m ? hg_dv_div(&m->u, (q - a) << 8, len) : ((q - a) << 8) / len;   /* Q16 of the cycle (q - a <= 32 steps
+                                                                                  * = 2^21); m: stepped (0.48) */
     if (u < 0) u = 0;
     if (u > 65535) u = 65535;
     const int32_t W = (s->rnd & HG_R_WIDTH) ? r->width[src] : s->width;
@@ -160,10 +167,12 @@ int32_t hg_gate(const hg_set *s, const hg_rolls *r, const hg_cycles *c, int32_t 
     int32_t hq = 0;
     if (s->hold > 0 && (sh == HG_SAW || sh == HG_WAS)) {
         const int32_t h = s->hold > 32767 ? 32767 : s->hold;  /* (h << 15) fits */
-        hq = (h << 15) / (b - a > 0 ? b - a : 1);
+        const int32_t hx = h << 15, hd = b - a > 0 ? b - a : 1;
+        if (m && m->hd == hd && m->hk == hx) hq = m->hv;      /* (the same hold and cycle length as last time) */
+        else { hq = hx / hd; if (m) { m->hk = hx; m->hd = hd; m->hv = hq; } }
         if (hq > 8192) hq = 8192;                              /* at most a quarter of the cycle */
     }
-    int32_t w = shape(sh, u >> 1, W, hq);
+    int32_t w = shape(sh, u >> 1, W, hq, m ? &m->f : 0);
     if (s->mode == HG_FLIP) w = 32767 - w;                    /* FLIP: open where it was shut */
     *gain = s->mode == HG_HOLD ? 32767 : 32767 - ((D * (32767 - w)) >> 15);   /* HOLD: open */
     return w;

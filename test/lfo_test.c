@@ -66,7 +66,7 @@ static void reset_all(void)
     memset(cache, 0, sizeof cache); memset((void *)hl_page, 0, sizeof hl_page); memset((void *)hl_step, 0, sizeof hl_step);
     hl_store_clear(); kv_n = 0; toasts = 0; memset(host_slot_words, 0, sizeof host_slot_words);
     memset(hl_ui, 0, sizeof hl_ui); hl_ui[0].step = 1;            /* the playhead in step 2 */
-    memset(use_v2, 0, sizeof use_v2); memset(use_s2, 0, sizeof use_s2); memset(use_d, 0, sizeof use_d);
+    memset(use_v2, 0, sizeof use_v2); memset(use_s2, 0, sizeof use_s2); memset(use_d, 0, sizeof use_d); memset(mod_sh, 0, sizeof mod_sh);   /* (0.50) */
     host_snap_fresh = 1; host_synth_page = 0; memset(host_snap_w, 0, sizeof host_snap_w); memset(host_snap_i, 0, sizeof host_snap_i);
     for (int i = 0; i < 6; i++) use_v[i].g = use_v2[i].g = 32767;
     for (int i = 0; i < 2; i++) use_s[i].g = use_s2[i].g = 32767;
@@ -490,7 +490,7 @@ static void test_pitch_knobs(void)
         hl_apply_synth(host_lfo_obj[2], w, 0);
         const hl_cfg *cf = cfg_of(0, w);
         hl_dest d1; hl_dest_get(cf, 0, &d1);
-        const int32_t want_m = hl_mod(cf, gate_at(0, cf, clk.bp, 0, 0, &d1, 0, 0));
+        const int32_t want_m = hl_mod(cf, gate_at(0, cf, clk.bp, 0, 0, &d1, 0, 0, 6));
         if (!none || calls_knob != 1 || last_knob != 1 || last_mod != want_m) ok = 0;
         n++;
         metro();
@@ -631,12 +631,48 @@ static void test_dest2(void)
         hl_apply_synth(host_lfo_obj[0], w, 0);
         const hl_cfg *cf = cfg_of(0, w);
         hl_dest d1; hl_dest_get(cf, 0, &d1);
-        const int32_t s0 = gate_at(0, cf, clk.bp, 0, 0, &d1, 0, 0);
+        const int32_t s0 = gate_at(0, cf, clk.bp, 0, 0, &d1, 0, 0, 6);
         hl_dest d2; hl_dest_get(cf, 1, &d2);
         if (calls_knob != 1 || last_knob != 1 || last_mod != hl_mod_dest(&d2, s0) || use_v[0].g != clamp15i(32767 + hl_mod(cf, s0))) ok = 0;
         metro();
     }
     CHECK(ok, "both destinations every block: the volume and the green knob");
+    /* ROTATE moves destination 1 only (0.45, Tim): CLASSIC SQU, the volume and the green knob at the same rate;
+     * rotate +4 changes the volume's gate and leaves the knob's exactly as at rotate 0 */
+    {
+        uint32_t k2[2] = { 0, 0 }, v1[2] = { 0, 0 };
+        for (int t = 0; t < 2; t++) {
+            reset_all();
+            hl_set_target2(w, HL_T_ENG0 + 1); hl_put(w, HL_F_DEPTH2, 100); hl_put(w, HL_F_POL2, HL_POS);
+            hl_put(w, HL_F_PAT, (unsigned)pat("drop"));   /* uneven, so a rotation shows */
+            hl_put(w, HL_F_ROT, (unsigned)(HG_ROT_MAX + (t ? 4 : 0)));
+            for (int b = 0; b < 1380; b++) {
+                hl_tick(&bt);
+                for (int i = 0; i < 128; i++) host_env[i] = 32767;
+                hl_apply_synth(host_lfo_obj[0], w, 0);
+                k2[t] = k2[t] * 31u + (uint32_t)last_mod; v1[t] = v1[t] * 31u + (uint32_t)env_end_of();
+                metro();
+            }
+        }
+        CHECK(k2[0] == k2[1], "rotate +4: destination 2 (the green knob) exactly as at rotate 0");
+        CHECK(v1[0] != v1[1], "rotate +4: destination 1 (the volume) moves");
+    }
+    {                                                             /* 0.46: ROTATE +4 starts destination 1 on step 5 */
+        int same = 1;
+        for (int t = 0; t < 2; t++) {
+            static int32_t g0[48];
+            reset_all();
+            hl_put(w, HL_F_PAT, (unsigned)pat("drop")); hl_put(w, HL_F_POL, HL_POS); hl_put(w, HL_F_SHAPE, HG_TRI);
+            hl_put(w, HL_F_ROT, (unsigned)(HG_ROT_MAX + (t ? 4 : 0)));
+            const hl_cfg *cf = cfg_of(0, w);
+            hl_dest d; hl_dest_get(cf, 0, &d);
+            for (int i = 0; i < 48; i++) {                        /* 1/16: a step is 16384 (Q16 beats); quarter steps */
+                const int32_t g = gate_at(0, cf, (t ? 0 : 4 * 16384) + i * 4096 + 1000, 0, 0, &d, 0, 0, 6);
+                if (!t) g0[i] = g; else if (g != g0[i]) same = 0;
+            }
+        }
+        CHECK(same, "rotate +4: destination 1 at time t plays rotate 0's t + 4 steps (the pattern as written, from step 5)");
+    }
     /* rate 2 (0.20): 16TH SQU 50 %, the volume at 1/16, the green knob at 1/8: the knob opens on every other step */
     reset_all();
     hl_put(w, HL_F_PAT, (unsigned)pat("16th"));
@@ -930,9 +966,9 @@ static void test_step(void)
     const hl_cfg *cf = cfg_of(0, w);
     hl_dest d; hl_dest_get(cf, 0, &d);
     int src; int32_t full;
-    const int32_t a0 = gate_at(0, cf, 65536 / 4 * 1, 0, 0, &d, &src, &full);   /* beat 1/4 = step 1 (1/16): segment 1 */
+    const int32_t a0 = gate_at(0, cf, 65536 / 4 * 1, 0, 0, &d, &src, &full, 6);   /* beat 1/4 = step 1 (1/16): segment 1 */
     CHECK(src == 0 && a0 == 32767, "segment 1: SQU, open (%d)", a0);
-    const int32_t a1 = gate_at(0, cf, 65536 + 65536 / 2, 0, 0, &d, &src, &full);   /* step 6: segment 2, halfway */
+    const int32_t a1 = gate_at(0, cf, 65536 + 65536 / 2, 0, 0, &d, &src, &full, 6);   /* step 6: segment 2, halfway */
     CHECK(src == 4 && a1 > 14000 && a1 < 19000, "segment 2: SAW halfway up (%d)", a1);
     /* a segment's own target: segment 3 on the blue knob, the rest VOLUME (-) */
     hl_put(w, HL_F_POL, HL_NEG);

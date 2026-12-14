@@ -59,7 +59,7 @@ The window shows one pass of the pattern, 16 steps, on every page. Its height is
 
 Lower depth shrinks the light blue. Two controls on the Settings Page change it too (see *Target, polarity and trigger*): pol 1 sets which way it faces and the offset moves it up or down. With + the shape stands on the floor, with - it hangs from the top, and with +- it sits on the middle line.
 
-A white dot follows the gate as it plays, with a short tail. A line under the window marks each period, and the playing step's line turns white. With the KEY and SHOT triggers they follow the last note played.
+A white dot follows the gate as it plays, with a short tail. A line under the window marks each period, and the playing step's line turns white. A small white triangle on the lines marks where rotate starts the pattern. With the KEY and SHOT triggers they follow the last note played.
 
 The box marks the row the encoders turn; Shift, held or tapped on, moves it down. LFO OFF shows while the sound's LFO is off.
 
@@ -80,7 +80,7 @@ The box marks the row the encoders turn; Shift, held or tapped on, moves it down
 
 **Rate** is the length of a step. Synced rates follow the tempo, from 1/32 to 2/1; at 1/16 a pattern lasts one bar. Past 2/1 come free rates, 0.05 to 80 Hz, counted in steps a second.
 
-**Rotate** moves the pattern by whole steps: + later, - earlier. **Swing** delays every second step. 50 % is straight and 75 % a heavy shuffle; below 50 % the step comes early.
+**Rotate** sets where the pattern starts, in whole steps: at +4 it starts on step 5, at the white triangle. The window still shows the pattern as written, and destination 2 always starts on step 1. **Swing** delays every second step. 50 % is straight and 75 % a heavy shuffle; below 50 % the step comes early.
 
 ## The Settings Page
 
@@ -141,7 +141,7 @@ Hold Shift on the Settings Page for a second target, moved by the same gate. It 
 
 **Rate 2** plays the same pattern and shape at another speed. Set the volume to 1/16 and a filter to 2/1 for a fast chop over a slow sweep, or a knob to 1/8T against 1/16 for three against four. A note or a tape start restarts both.
 
-While Shift is held here, the window shows destination 2. A lilac dot follows it on every page.
+While Shift is held here, the window shows destination 2. A lilac dot follows it on every page. Rotate doesn't move destination 2, so a rotated volume gate can land off a second target.
 
 ## The Step Edit Page
 
@@ -188,7 +188,7 @@ While you hold, the value spins. Let go and it blinks twice, then reads ???. Hol
 | white | Shapes. Shift: rotations | – |
 | orange | – | Pol 1. Shift: pol 2 |
 
-Random values belong to the pattern, like edits on the Step Edit Page: every sound on that pattern plays them, and they stay when the OP-1 is off. Rotations belong to the sound, one for each pass, repeating every 8 passes. A random target is never the period's other target.
+Random values belong to the pattern, like edits on the Step Edit Page: every sound on that pattern plays them, and they stay when the OP-1 is off. Rotations belong to the sound, one for each pass, repeating every 8 passes, and move destination 1 only. A random target is never the period's other target.
 
 ## The patterns
 

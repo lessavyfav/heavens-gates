@@ -51,4 +51,24 @@ extern int16_t host_lfo_words[2][8];
 #define HL_PAGE_WORDS(pos) ((int16_t *)(((pos) ? 0xFF801644 : 0xFF8014C4) + \
                             (*(volatile int *)((pos) ? 0xFF8016D8 : 0xFF8016D4) & 7) * 16))
 #endif
+/* the page's slot has its LFO on (as hl_lfo.c's LFO_ON): off, R246 draws LFO OFF over the page, which the page's kept
+ * still part (hl_screen.c, 0.47) must never take in */
+#ifdef OP1_HOST
+extern uint8_t host_lfo_on[2];
+#define HL_PAGE_LFO_ON(pos) (host_lfo_on[(pos) & 1])
+#else
+#define HL_PAGE_LFO_ON(pos) (((volatile uint8_t *)((pos) ? 0x01AAAC38 : 0x01AAAC28))[(pos) ? (*(volatile int *)0x01AAAC10 & 7) \
+                                                                                               : (*(volatile int *)0xFF8016D4 & 7)])
+#endif
+/* the timing build (0.48: cpu/plugin.json's -DHL_CPU): the core clock's cycle count, our audio work's figures
+ * (hl_lfo.c) and a count of the blocks (the page skips a frame that the audio cut into) */
+#ifdef HL_CPU
+#ifdef OP1_HOST
+uint32_t host_cyc(void);                     /* (the tests' stand-in) */
+static inline uint32_t hl_cyc(void) { return host_cyc(); }
+#else
+static inline uint32_t hl_cyc(void) { uint32_t c; __asm__ volatile ("%0 = CYCLES;" : "=d"(c)); return c; }
+#endif
+extern volatile uint32_t hl_cpu_now, hl_cpu_max, hl_cpu_blocks, hl_cpu_knob, hl_cpu_tick, hl_cpu_app, hl_cpu_calls, hl_cpu_probe;
+#endif
 #endif

@@ -9,6 +9,7 @@
 #include <stdlib.h>
 #include "../heavenslfo/hl_screen.c"
 hl_ui_t hl_ui[2];
+uint8_t host_lfo_on[2] = { 1, 1 };                     /* the slots' LFOs on (the page's kept still part, 0.47) */
 volatile uint8_t hl_page[2], hl_step[2], hl_sel[2];
 volatile int32_t hl_page_screen;
 volatile uint32_t hl_page_drawn;
@@ -19,6 +20,61 @@ static hl_steps cust;                                   /* a CUSTOM set (cbits= 
 static int custom;
 extern FILE *host_out;
 int pat(const char *name);
+
+/* HL_FRAMES=<n> (0.47): n frames into host pixels instead of one frame's list, the playheads moving, a hash of each
+ * live frame's pixels; HL_STILL_OFF=1 draws every frame in full (as 0.46). Along the way: the LFO off for 3 frames
+ * (n/4), WIDTH turned (n/2), Shift toggled (3n/4), every 7th frame a frame skip's record frame (not compared). */
+extern void host_pixels(int on), host_pixels_clear(void);
+extern uint16_t *host_rast_pix;
+extern int host_still_off, host_still_puts, host_still_keeps, host_still_max;
+long host_divs __attribute__((weak)); int host_div_count __attribute__((weak));   /* (divcount.c's, when linked) */
+#ifdef HL_CPU
+/* the timing build's readout (cpu/, 0.48), for its mock: the audio figures from HL_CPU_A=<now>,<max> (cycles), the
+ * page's cycles made up from its drawing calls (900 a line, 4000 a text); HL_CPU_WARM=<n> frames before the one shown */
+volatile uint32_t hl_cpu_now, hl_cpu_max, hl_cpu_blocks, hl_cpu_knob, hl_cpu_tick, hl_cpu_app, hl_cpu_calls, hl_cpu_probe;
+uint32_t host_cyc(void) { extern long host_nlines, host_ntexts; return (uint32_t)(host_nlines * 900 + host_ntexts * 4000); }
+#endif
+static int frames(int n, int16_t *w)
+{
+    host_pixels(1); host_still_off = getenv("HL_STILL_OFF") != 0; host_out = 0;
+    hl_cfg cf; hl_read(&cf, w);
+    const hl_steps *st = hl_store_get(hl_place_of(cf.g.pat));
+    const int len = hl_pat_len(&cf.g, st);
+    extern long host_nlines, host_ntexts;
+    long nl = 0, nt = 0, ml = 0, live = 0;
+    extern long host_divs; extern int host_div_count;        /* divcount.c (0.48): divisions a frame, cached or drawn in full */
+    long dv_c = 0, dv_f = 0, n_c = 0, n_f = 0, dv_m = 0;
+    for (int f = 0; f < n; f++) {
+        const long d0 = host_divs; const int p0 = host_still_puts;
+        host_pixels_clear();
+        const long l0 = host_nlines, t0 = host_ntexts;
+        host_lfo_on[0] = !(f >= n / 4 && f < n / 4 + 3);
+        if (f == n / 2) hl_put(w, HL_F_WIDTH, cf.g.width > 16384 ? 20 : 80);
+        if (f == 3 * n / 4) host_shift_held ^= 1;
+        host_raster_record = f % 7 == 6;
+        SCREEN_heavensgates.update(0, 16);
+        if (host_div_count) {
+            const long d = host_divs - d0;
+            if (host_still_puts != p0) { dv_c += d; n_c++; } else { dv_f += d; n_f++; }
+            if (d > dv_m) dv_m = d;
+        }
+        if (!host_raster_record) {
+            const long dl = host_nlines - l0 + host_ntexts - t0;
+            live++; nl += host_nlines - l0; nt += host_ntexts - t0; if (dl > ml) ml = dl;
+            uint32_t h = 0x811C9DC5u, lit = 0;
+            for (int i = 0; i < 400 * 256; i++) { h = (h ^ host_rast_pix[i]) * 0x01000193u; lit += host_rast_pix[i] != 0; }
+            printf("%d %08x %u\n", f, h, lit);
+        }
+        hl_ui[0].blocks += 23;
+        hl_ui[0].q = (int32_t)(((uint32_t)hl_ui[0].q + 65536u / 6u) % ((uint32_t)len << 16)); hl_ui[0].step = (uint8_t)(hl_ui[0].q >> 16);
+        hl_ui[0].q2 = (int32_t)(((uint32_t)hl_ui[0].q2 + 65536u / 5u) % ((uint32_t)len << 16));
+    }
+    fprintf(stderr, "puts %d keeps %d words %d calls/frame %.1f lines %.1f texts (most %ld)\n", host_still_puts, host_still_keeps,
+            host_still_max, (double)nl / (double)live, (double)nt / (double)live, ml);
+    if (host_div_count) fprintf(stderr, "divisions a frame: cached %.1f (%ld), full %.1f (%ld), most %ld\n",
+                            n_c ? (double)dv_c / (double)n_c : 0.0, n_c, n_f ? (double)dv_f / (double)n_f : 0.0, n_f, dv_m);
+    return 0;
+}
 
 int main(int argc, char **argv)
 {
@@ -115,6 +171,11 @@ int main(int argc, char **argv)
                 }
             }
         if (custom) hl_store_put(hl_place_of(hl_pat_get(w)), &cust);   /* the sound's place, edited (0.30) */
+        {                                                      /* at= is the time: destination 1 plays ROTATE steps on (0.46) */
+            hl_cfg rc; hl_read(&rc, w);
+            const int rr = rc.g.rot, n = hg_pat_len(rc.g.pat);
+            hl_ui[0].q = (hl_ui[0].q + rr * 65536 + n * 65536) % (n * 65536); hl_ui[0].step = (uint8_t)(hl_ui[0].q >> 16);
+        }
         if (rolled_ms >= 0) {                                  /* the last hold's value (as held), released rolled_ms ago */
             hl_rolled.pos = 0; hl_rolled.settings = hl_page[0] ? 1 : 0; hl_rolled.t = hl_ui[0].blocks - (uint32_t)(rolled_ms * 689 / 1000);
             hl_rolled.field = (uint8_t)hl_hold_field(hl_rolled.settings, hl_hold.knob, hl_hold.shift); hl_hold.down = 0; hl_rolled.live = 1;
@@ -133,6 +194,18 @@ int main(int argc, char **argv)
         const uint8_t p = hl_page[0], st = hl_step[0], se = hl_sel[0];
         host_out = 0; SCREEN_heavensgates.update(0, 16); hl_page[0] = p; hl_step[0] = st; hl_sel[0] = se;
     }
+    if (getenv("HL_FRAMES")) return frames(atoi(getenv("HL_FRAMES")), w);
+#ifdef HL_CPU
+    if (getenv("HL_CPU_A")) { unsigned a = 0, b = 0, k = 0, t = 0, ap = 0, n = 0, pr = 0; sscanf(getenv("HL_CPU_A"), "%u,%u,%u,%u,%u,%u,%u", &a, &b, &k, &t, &ap, &n, &pr); hl_cpu_now = a; hl_cpu_max = b; hl_cpu_knob = k; hl_cpu_tick = t; hl_cpu_app = ap; hl_cpu_calls = n; hl_cpu_probe = pr; }
+    if (getenv("HL_CPU_WARM")) {
+        host_pixels(1); host_out = 0;
+        for (int f = atoi(getenv("HL_CPU_WARM")); f > 0; f--) {
+            host_pixels_clear(); SCREEN_heavensgates.update(0, 16); hl_ui[0].blocks += 23;
+            hl_ui[0].q = (int32_t)(((uint32_t)hl_ui[0].q + 65536u / 6u) % (8u << 16)); hl_ui[0].step = (uint8_t)(hl_ui[0].q >> 16);
+        }
+        host_still_off = 1;                             /* (the frame shown drawn in full: the list has every call) */
+    }
+#endif
     host_out = stdout;
     printf("FRAME\n");
     SCREEN_heavensgates.update(0, 16);
